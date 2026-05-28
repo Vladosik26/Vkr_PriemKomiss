@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Точка входа FastAPI приложения
-PDF Crypto-Stego Service v2.1
-Ключевая особенность: гибридное шифрование ECC + ChaCha20 (без AES!)
+Сервис приёмной комиссии для загрузки документов абитуриентов
 """
 import os
 from contextlib import asynccontextmanager
@@ -29,28 +28,20 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title=settings.APP_NAME,
-    version=settings.APP_VERSION,
+    title="Приёмная комиссия - Загрузка документов",
+    version="1.0.0",
     description="""
-## PDF Crypto-Stego Service 🔐
+## Сервис приёмной комиссии
 
-Защищённая передача документов с использованием:
+Система для регистрации и загрузки документов абитуриентами.
 
-### Криптография
-- **ECC (secp256r1)** - эллиптическая криптография для асимметричного шифрования
-- **ChaCha20** - современный потоковый шифр для симметричного шифрования
-- **ECDH** - обмен ключами Диффи-Хеллмана на эллиптических кривых
-- **ECDSA** - цифровая подпись на эллиптических кривых
-- **HKDF-SHA256** - деривация ключей
-
-### Стеганография
-- **LSB (Least Significant Bit)** - внедрение данных в младшие биты изображения
-
-### Особенности
-- Гибридное шифрование: ECC + ChaCha20 (НЕ AES!)
-- Оригинал PDF шифруется для получателя
-- Метаданные и подпись прячутся в стего-сертификате
-- Проверка целостности файла по SHA-256 хешу
+### Возможности
+- Регистрация абитуриентов с паспортными данными
+- Согласие на обработку персональных данных (152-ФЗ)
+- Подтверждение аккаунтов администратором
+- Загрузка PDF документов
+- Шифрование паспортных данных (AES-256)
+- Отзыв согласия на обработку ПДн
     """,
     lifespan=lifespan
 )
@@ -82,22 +73,689 @@ def get_html_page() -> str:
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>PDF Crypto-Stego Service</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Приёмная комиссия | Загрузка документов</title>
     <style>
-        body { font-family: system-ui, -apple-system, sans-serif; background: #f5f7fa; margin: 0; padding: 20px; }
-        .container { max-width: 900px; margin: 0 auto; background: #fff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
-        h1 { text-align: center; color: #2c3e50; margin-bottom: 10px; }
-        .subtitle { text-align: center; color: #7f8c8d; margin-bottom: 25px; font-size: 14px; }
-        .crypto-badge { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 8px 16px; border-radius: 20px; display: inline-block; margin: 10px auto; font-size: 13px; }
-        .tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid #eee; padding-bottom: 10px; }
-        .tab { padding: 8px 16px; cursor: pointer; border-radius: 6px; background: #eee; transition: 0.2s; }
-        .tab.active { background: #3498db; color: white; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f8f9fa; margin: 0; padding: 0; }
+        .header { background: #2c3e50; color: white; padding: 20px 0; text-align: center; }
+        .header h1 { margin: 0; font-size: 24px; font-weight: 500; }
+        .header p { margin: 8px 0 0; opacity: 0.8; font-size: 14px; }
+        .container { max-width: 1000px; margin: 30px auto; background: #fff; padding: 40px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .section-title { color: #2c3e50; font-size: 18px; font-weight: 500; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 2px solid #3498db; }
+        .tabs { display: flex; gap: 0; margin-bottom: 30px; border-bottom: 2px solid #e0e0e0; }
+        .tab { padding: 12px 24px; cursor: pointer; border: none; background: transparent; color: #666; font-size: 14px; transition: 0.2s; border-bottom: 2px solid transparent; margin-bottom: -2px; }
+        .tab:hover { color: #3498db; }
+        .tab.active { color: #3498db; border-bottom-color: #3498db; font-weight: 500; }
         .view { display: none; } .view.active { display: block; }
-        input, button { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; }
-        button { background: #3498db; color: white; border: none; cursor: pointer; font-weight: bold; }
+        .form-group { margin-bottom: 20px; }
+        .form-group label { display: block; color: #2c3e50; font-size: 14px; margin-bottom: 6px; font-weight: 500; }
+        .form-row { display: flex; gap: 15px; }
+        .form-row .form-group { flex: 1; }
+        input[type="text"], input[type="password"], input[type="email"] { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 3px; font-size: 14px; transition: border-color 0.2s; }
+        input:focus { outline: none; border-color: #3498db; }
+        .checkbox-group { display: flex; align-items: flex-start; gap: 10px; margin: 15px 0; padding: 15px; background: #f8f9fa; border-radius: 3px; }
+        .checkbox-group input[type="checkbox"] { margin-top: 3px; flex-shrink: 0; }
+        .checkbox-group label { font-size: 13px; color: #555; line-height: 1.5; cursor: pointer; }
+        .consent-text { font-size: 12px; color: #666; background: #fff; padding: 10px; border: 1px solid #e0e0e0; border-radius: 3px; margin-top: 8px; max-height: 150px; overflow-y: auto; }
+        button { background: #3498db; color: white; border: none; padding: 12px 24px; border-radius: 3px; cursor: pointer; font-size: 14px; font-weight: 500; transition: background 0.2s; }
         button:hover { background: #2980b9; }
-        button:disabled { background: #95a5a6; cursor: not-allowed; }
-        .msg-card { border: 1px solid #eee; padding: 12px; margin: 8px 0; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; background: #fafafa; }
+        button:disabled { background: #bdc3c7; cursor: not-allowed; }
+        button.secondary { background: #95a5a6; }
+        button.secondary:hover { background: #7f8c8d; }
+        button.danger { background: #e74c3c; }
+        button.danger:hover { background: #c0392b; }
+        .alert { padding: 12px 15px; border-radius: 3px; margin-bottom: 20px; font-size: 14px; }
+        .alert-success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .alert-error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .alert-info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        .user-info { background: #f8f9fa; padding: 15px; border-radius: 3px; margin-bottom: 20px; }
+        .user-info p { margin: 5px 0; font-size: 14px; }
+        .status-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 500; }
+        .status-pending { background: #fff3cd; color: #856404; }
+        .status-active { background: #d4edda; color: #155724; }
+        .status-blocked { background: #f8d7da; color: #721c24; }
+        .file-upload { border: 2px dashed #ddd; padding: 30px; text-align: center; border-radius: 3px; cursor: pointer; transition: border-color 0.2s; }
+        .file-upload:hover { border-color: #3498db; }
+        .file-upload input { display: none; }
+        .document-list { margin-top: 20px; }
+        .document-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; border: 1px solid #e0e0e0; border-radius: 3px; margin-bottom: 10px; }
+        .document-item .doc-info { flex: 1; }
+        .document-item .doc-name { font-weight: 500; color: #2c3e50; }
+        .document-item .doc-meta { font-size: 12px; color: #666; margin-top: 4px; }
+        .admin-panel { background: #fff3cd; border: 1px solid #ffc107; padding: 20px; border-radius: 3px; margin-bottom: 20px; }
+        .user-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .user-table th, .user-table td { padding: 10px; text-align: left; border-bottom: 1px solid #e0e0e0; font-size: 14px; }
+        .user-table th { background: #f8f9fa; font-weight: 500; color: #2c3e50; }
+        .action-buttons { display: flex; gap: 8px; }
+        .action-buttons button { padding: 6px 12px; font-size: 12px; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>ПРИЁМНАЯ КОМИССИЯ</h1>
+        <p>Система загрузки документов абитуриентов</p>
+    </div>
+    
+    <div class="container">
+        <div id="auth-view" class="view active">
+            <h2 class="section-title">Авторизация</h2>
+            
+            <div id="auth-alert"></div>
+            
+            <div class="tabs">
+                <div class="tab active" onclick="showAuthTab('login')">Вход</div>
+                <div class="tab" onclick="showAuthTab('register')">Регистрация</div>
+            </div>
+            
+            <!-- Форма входа -->
+            <div id="login-form">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Фамилия</label>
+                        <input type="text" id="login-last-name" placeholder="Иванов">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Серия паспорта</label>
+                        <input type="text" id="login-passport-series" placeholder="1234" maxlength="4">
+                    </div>
+                    <div class="form-group">
+                        <label>Номер паспорта</label>
+                        <input type="text" id="login-passport-number" placeholder="567890" maxlength="6">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Пароль</label>
+                    <input type="password" id="login-password" placeholder="Ваш пароль">
+                </div>
+                <button onclick="login()">Войти</button>
+            </div>
+            
+            <!-- Форма регистрации -->
+            <div id="register-form" class="hidden">
+                <div class="form-group">
+                    <label>Логин (для входа в систему)</label>
+                    <input type="text" id="reg-user-id" placeholder="ivanov2024">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Фамилия</label>
+                        <input type="text" id="reg-last-name" placeholder="Иванов">
+                    </div>
+                    <div class="form-group">
+                        <label>Имя</label>
+                        <input type="text" id="reg-first-name" placeholder="Иван">
+                    </div>
+                    <div class="form-group">
+                        <label>Отчество</label>
+                        <input type="text" id="reg-middle-name" placeholder="Иванович">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Серия паспорта</label>
+                        <input type="text" id="reg-passport-series" placeholder="1234" maxlength="4">
+                    </div>
+                    <div class="form-group">
+                        <label>Номер паспорта</label>
+                        <input type="text" id="reg-passport-number" placeholder="567890" maxlength="6">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Пароль</label>
+                    <input type="password" id="reg-password" placeholder="Не менее 6 символов">
+                </div>
+                
+                <div class="checkbox-group">
+                    <input type="checkbox" id="reg-consent-checkbox" onchange="toggleConsent()">
+                    <label for="reg-consent-checkbox">
+                        Я даю согласие на обработку моих персональных данных в соответствии с Федеральным законом № 152-ФЗ «О персональных данных»
+                        <div id="consent-text-block" class="consent-text hidden">
+                            <strong>СОГЛАСИЕ НА ОБРАБОТКУ ПЕРСОНАЛЬНЫХ ДАННЫХ</strong><br><br>
+                            Я, субъект персональных данных, в соответствии с Федеральным законом от 27.07.2006 № 152-ФЗ «О персональных данных», даю своё согласие оператору на обработку моих персональных данных, включая:<br>
+                            • Фамилию, имя, отчество;<br>
+                            • Паспортные данные (серия и номер);<br>
+                            • Иные данные, предоставленные при регистрации.<br><br>
+                            Обработка осуществляется в целях:<br>
+                            • Регистрации в системе приёмной комиссии;<br>
+                            • Загрузки и хранения документов;<br>
+                            • Обеспечения доступа к сервису.<br><br>
+                            Согласие действует до момента его отзыва. Я имею право отозвать согласие путём направления письменного заявления оператору.
+                        </div>
+                    </label>
+                </div>
+                
+                <button onclick="register()" id="reg-submit-btn" disabled>Зарегистрироваться</button>
+            </div>
+        </div>
+        
+        <div id="main-view" class="view">
+            <div class="user-info">
+                <p><strong>Пользователь:</strong> <span id="user-fullname"></span></p>
+                <p><strong>Логин:</strong> <span id="user-login"></span></p>
+                <p><strong>Статус:</strong> <span id="user-status" class="status-badge"></span></p>
+                <button class="secondary" onclick="logout()" style="margin-top: 10px;">Выйти</button>
+            </div>
+            
+            <div id="pending-message" class="alert alert-info hidden">
+                Ваш аккаунт ожидает подтверждения администратором. После подтверждения вы сможете загружать документы.
+            </div>
+            
+            <div id="active-user-content">
+                <h2 class="section-title">Загрузка документов</h2>
+                
+                <div class="form-group">
+                    <label>Выберите PDF файлы для загрузки</label>
+                    <div class="file-upload" onclick="document.getElementById('file-input').click()">
+                        <p>📁 Нажмите для выбора файлов или перетащите их сюда</p>
+                        <p style="font-size: 12px; color: #666;">Поддерживаются только PDF файлы</p>
+                        <input type="file" id="file-input" accept=".pdf" multiple onchange="handleFileSelect()">
+                    </div>
+                    <div id="selected-files" style="margin-top: 10px;"></div>
+                </div>
+                
+                <button onclick="uploadFiles()" id="upload-btn" disabled>Загрузить файлы</button>
+                
+                <h3 class="section-title" style="margin-top: 30px;">Мои документы</h3>
+                <div id="documents-list" class="document-list"></div>
+                
+                <h3 class="section-title" style="margin-top: 30px;">Согласия на обработку ПДн</h3>
+                <div id="consents-list"></div>
+                <button class="danger" onclick="showRevokeConsent()" style="margin-top: 10px;">Отозвать согласие</button>
+            </div>
+        </div>
+        
+        <div id="admin-view" class="view">
+            <h2 class="section-title">Панель администратора</h2>
+            
+            <div class="admin-panel">
+                <h3>Пользователи, ожидающие подтверждения</h3>
+                <button onclick="loadPendingUsers()">Обновить список</button>
+                <table class="user-table" id="pending-users-table">
+                    <thead>
+                        <tr>
+                            <th>Логин</th>
+                            <th>ФИО</th>
+                            <th>Дата регистрации</th>
+                            <th>Согласие</th>
+                            <th>Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pending-users-body"></tbody>
+                </table>
+            </div>
+            
+            <button class="secondary" onclick="showView('main-view')">Вернуться к загрузке документов</button>
+        </div>
+    </div>
+    
+    <script>
+        let authToken = localStorage.getItem('authToken');
+        let currentUser = null;
+        let selectedFiles = [];
+        
+        // Переключение вкладок авторизации
+        function showAuthTab(tab) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            if (tab === 'login') {
+                document.getElementById('login-form').classList.remove('hidden');
+                document.getElementById('register-form').classList.add('hidden');
+            } else {
+                document.getElementById('login-form').classList.add('hidden');
+                document.getElementById('register-form').classList.remove('hidden');
+            }
+        }
+        
+        // Показать/скрыть текст согласия
+        function toggleConsent() {
+            const checkbox = document.getElementById('reg-consent-checkbox');
+            const textBlock = document.getElementById('consent-text-block');
+            const submitBtn = document.getElementById('reg-submit-btn');
+            
+            if (checkbox.checked) {
+                textBlock.classList.remove('hidden');
+                submitBtn.disabled = false;
+            } else {
+                textBlock.classList.add('hidden');
+                submitBtn.disabled = true;
+            }
+        }
+        
+        // Авторизация
+        async function login() {
+            const last_name = document.getElementById('login-last-name').value.trim();
+            const passport_series = document.getElementById('login-passport-series').value.trim();
+            const passport_number = document.getElementById('login-passport-number').value.trim();
+            const password = document.getElementById('login-password').value;
+            
+            if (!last_name || !passport_series || !passport_number || !password) {
+                showAlert('auth-alert', 'Заполните все поля', 'error');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ last_name, passport_series, passport_number, password })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    authToken = data.token;
+                    localStorage.setItem('authToken', authToken);
+                    showAlert('auth-alert', 'Вход выполнен успешно', 'success');
+                    setTimeout(loadUserInfo, 500);
+                } else {
+                    showAlert('auth-alert', data.detail || 'Ошибка входа', 'error');
+                }
+            } catch (e) {
+                showAlert('auth-alert', 'Ошибка соединения с сервером', 'error');
+            }
+        }
+        
+        // Регистрация
+        async function register() {
+            const user_id = document.getElementById('reg-user-id').value.trim();
+            const last_name = document.getElementById('reg-last-name').value.trim();
+            const first_name = document.getElementById('reg-first-name').value.trim();
+            const middle_name = document.getElementById('reg-middle-name').value.trim();
+            const passport_series = document.getElementById('reg-passport-series').value.trim();
+            const passport_number = document.getElementById('reg-passport-number').value.trim();
+            const password = document.getElementById('reg-password').value;
+            const consentChecked = document.getElementById('reg-consent-checkbox').checked;
+            
+            if (!user_id || !last_name || !first_name || !passport_series || !passport_number || !password) {
+                showAlert('auth-alert', 'Заполните все обязательные поля', 'error');
+                return;
+            }
+            
+            if (!consentChecked) {
+                showAlert('auth-alert', 'Необходимо дать согласие на обработку ПДн', 'error');
+                return;
+            }
+            
+            const consentText = `Я, ${last_name} ${first_name} ${middle_name || ''}, даю согласие на обработку моих персональных данных в соответствии с Федеральным законом № 152-ФЗ «О персональных данных». Согласие предоставлено ${new Date().toLocaleDateString('ru-RU')}.`;
+            
+            try {
+                const response = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        user_id,
+                        password,
+                        last_name,
+                        first_name,
+                        middle_name: middle_name || null,
+                        passport_series,
+                        passport_number,
+                        consent: {
+                            consent_text: consentText,
+                            consent_version: "1.0"
+                        }
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    showAlert('auth-alert', data.message, 'success');
+                    // Очистить форму
+                    document.getElementById('reg-user-id').value = '';
+                    document.getElementById('reg-last-name').value = '';
+                    document.getElementById('reg-first-name').value = '';
+                    document.getElementById('reg-middle-name').value = '';
+                    document.getElementById('reg-passport-series').value = '';
+                    document.getElementById('reg-passport-number').value = '';
+                    document.getElementById('reg-password').value = '';
+                    document.getElementById('reg-consent-checkbox').checked = false;
+                    toggleConsent();
+                } else {
+                    showAlert('auth-alert', data.detail || 'Ошибка регистрации', 'error');
+                }
+            } catch (e) {
+                showAlert('auth-alert', 'Ошибка соединения с сервером', 'error');
+            }
+        }
+        
+        // Загрузка информации о пользователе
+        async function loadUserInfo() {
+            if (!authToken) return;
+            
+            try {
+                const response = await fetch('/api/me', {
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                
+                if (response.ok) {
+                    currentUser = await response.json();
+                    document.getElementById('user-fullname').textContent = 
+                        `${currentUser.last_name} ${currentUser.first_name} ${currentUser.middle_name || ''}`;
+                    document.getElementById('user-login').textContent = currentUser.user_id;
+                    
+                    const statusEl = document.getElementById('user-status');
+                    statusEl.textContent = getStatusText(currentUser.status);
+                    statusEl.className = 'status-badge status-' + currentUser.status;
+                    
+                    if (currentUser.status === 'pending') {
+                        document.getElementById('pending-message').classList.remove('hidden');
+                        document.getElementById('active-user-content').classList.add('hidden');
+                    } else if (currentUser.status === 'active') {
+                        document.getElementById('pending-message').classList.add('hidden');
+                        document.getElementById('active-user-content').classList.remove('hidden');
+                        loadDocuments();
+                        loadConsents();
+                    }
+                    
+                    document.getElementById('auth-view').classList.remove('active');
+                    document.getElementById('main-view').classList.add('active');
+                    
+                    // Проверка на администратора
+                    if (currentUser.is_admin) {
+                        document.querySelector('.header h1').textContent = 'ПРИЁМНАЯ КОМИССИЯ | Администратор';
+                        // Показать кнопку админ панели
+                        const adminBtn = document.createElement('button');
+                        adminBtn.textContent = 'Панель администратора';
+                        adminBtn.style.cssText = 'margin-top: 10px; background: #2c3e50;';
+                        adminBtn.onclick = () => { showView('admin-view'); loadPendingUsers(); };
+                        document.querySelector('.user-info').appendChild(adminBtn);
+                    }
+                } else {
+                    logout();
+                }
+            } catch (e) {
+                logout();
+            }
+        }
+        
+        function getStatusText(status) {
+            const statuses = { pending: 'Ожидает подтверждения', active: 'Активен', blocked: 'Заблокирован' };
+            return statuses[status] || status;
+        }
+        
+        // Выход
+        function logout() {
+            authToken = null;
+            localStorage.removeItem('authToken');
+            currentUser = null;
+            document.getElementById('auth-view').classList.add('active');
+            document.getElementById('main-view').classList.remove('active');
+            document.getElementById('admin-view').classList.remove('active');
+        }
+        
+        // Переключение вида
+        function showView(viewId) {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.getElementById(viewId).classList.add('active');
+        }
+        
+        // Выбор файлов
+        function handleFileSelect() {
+            const input = document.getElementById('file-input');
+            selectedFiles = Array.from(input.files).filter(f => f.type === 'application/pdf');
+            
+            const container = document.getElementById('selected-files');
+            if (selectedFiles.length > 0) {
+                container.innerHTML = '<p>Выбрано файлов: ' + selectedFiles.length + '</p>' +
+                    selectedFiles.map(f => `<div style="font-size: 12px; color: #666;">${f.name}</div>`).join('');
+                document.getElementById('upload-btn').disabled = false;
+            } else {
+                container.innerHTML = '';
+                document.getElementById('upload-btn').disabled = true;
+            }
+        }
+        
+        // Загрузка файлов
+        async function uploadFiles() {
+            if (selectedFiles.length === 0) return;
+            
+            const formData = new FormData();
+            selectedFiles.forEach(file => formData.append('files', file));
+            
+            try {
+                const response = await fetch('/api/docs/upload-multiple', {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${authToken}` },
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    alert('Файлы успешно загружены!');
+                    selectedFiles = [];
+                    document.getElementById('file-input').value = '';
+                    document.getElementById('selected-files').innerHTML = '';
+                    document.getElementById('upload-btn').disabled = true;
+                    loadDocuments();
+                } else {
+                    alert(data.detail || 'Ошибка загрузки');
+                }
+            } catch (e) {
+                alert('Ошибка соединения с сервером');
+            }
+        }
+        
+        // Загрузка списка документов
+        async function loadDocuments() {
+            try {
+                const response = await fetch('/api/docs/', {
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    const container = document.getElementById('documents-list');
+                    
+                    if (data.documents.length === 0) {
+                        container.innerHTML = '<p style="color: #666;">Нет загруженных документов</p>';
+                    } else {
+                        container.innerHTML = data.documents.map(doc => `
+                            <div class="document-item">
+                                <div class="doc-info">
+                                    <div class="doc-name">${doc.original_filename}</div>
+                                    <div class="doc-meta">Загружен: ${new Date(doc.uploaded_at).toLocaleDateString('ru-RU')} | Размер: ${(doc.file_size / 1024).toFixed(1)} КБ</div>
+                                </div>
+                                <button class="danger" onclick="deleteDocument(${doc.id})">Удалить</button>
+                            </div>
+                        `).join('');
+                    }
+                }
+            } catch (e) {
+                console.error('Ошибка загрузки документов:', e);
+            }
+        }
+        
+        // Удаление документа
+        async function deleteDocument(docId) {
+            if (!confirm('Вы уверены, что хотите удалить этот документ?')) return;
+            
+            try {
+                const response = await fetch(`/api/docs/${docId}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                
+                if (response.ok) {
+                    loadDocuments();
+                } else {
+                    alert('Ошибка удаления');
+                }
+            } catch (e) {
+                alert('Ошибка соединения с сервером');
+            }
+        }
+        
+        // Загрузка согласий
+        async function loadConsents() {
+            try {
+                const response = await fetch('/api/consents', {
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    const container = document.getElementById('consents-list');
+                    
+                    if (data.consents.length === 0) {
+                        container.innerHTML = '<p style="color: #666;">Нет записей о согласии</p>';
+                    } else {
+                        container.innerHTML = data.consents.map(c => `
+                            <div class="document-item">
+                                <div class="doc-info">
+                                    <div class="doc-name">Согласие версии ${c.consent_version}</div>
+                                    <div class="doc-meta">
+                                        Предоставлено: ${new Date(c.granted_at).toLocaleString('ru-RU')}<br>
+                                        Статус: ${c.is_active ? '<span style="color: green;">Активно</span>' : '<span style="color: red;">Отозвано</span>'}
+                                        ${c.revoked_at ? `<br>Отозвано: ${new Date(c.revoked_at).toLocaleString('ru-RU')}` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                        `).join('');
+                    }
+                }
+            } catch (e) {
+                console.error('Ошибка загрузки согласий:', e);
+            }
+        }
+        
+        // Отзыв согласия
+        async function showRevokeConsent() {
+            const password = prompt('Для отзыва согласия введите ваш пароль:');
+            if (!password) return;
+            
+            // Получаем первое активное согласие
+            const response = await fetch('/api/consents', {
+                headers: { 'Authorization': `Bearer ${authToken}` }
+            });
+            
+            if (response.ok) {
+                const data = await response.json();
+                const activeConsent = data.consents.find(c => c.is_active);
+                
+                if (!activeConsent) {
+                    alert('Нет активного согласия для отзыва');
+                    return;
+                }
+                
+                const revokeResponse = await fetch('/api/consent/revoke', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify({
+                        password: password,
+                        consent_id: activeConsent.id
+                    })
+                });
+                
+                const result = await revokeResponse.json();
+                
+                if (revokeResponse.ok) {
+                    alert(result.message);
+                    loadConsents();
+                } else {
+                    alert(result.detail || 'Ошибка отзыва согласия');
+                }
+            }
+        }
+        
+        // Загрузка пользователей (админ)
+        async function loadPendingUsers() {
+            try {
+                const response = await fetch('/api/admin/users/pending', {
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    const tbody = document.getElementById('pending-users-body');
+                    
+                    if (data.users.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: #666;">Нет пользователей, ожидающих подтверждения</td></tr>';
+                    } else {
+                        tbody.innerHTML = data.users.map(u => `
+                            <tr>
+                                <td>${u.user_id}</td>
+                                <td>${u.last_name} ${u.first_name} ${u.middle_name || ''}</td>
+                                <td>${new Date(u.created_at).toLocaleDateString('ru-RU')}</td>
+                                <td>${u.has_active_consent ? '✅' : '❌'}</td>
+                                <td class="action-buttons">
+                                    <button onclick="confirmUser(${u.id})">Подтвердить</button>
+                                    <button class="danger" onclick="blockUser(${u.id})">Заблокировать</button>
+                                </td>
+                            </tr>
+                        `).join('');
+                    }
+                } else {
+                    alert('Ошибка загрузки списка пользователей');
+                }
+            } catch (e) {
+                console.error('Ошибка:', e);
+            }
+        }
+        
+        // Подтверждение пользователя (админ)
+        async function confirmUser(userId) {
+            try {
+                const response = await fetch(`/api/admin/users/${userId}/confirm`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                
+                if (response.ok) {
+                    alert('Пользователь подтверждён');
+                    loadPendingUsers();
+                } else {
+                    alert('Ошибка подтверждения');
+                }
+            } catch (e) {
+                alert('Ошибка соединения с сервером');
+            }
+        }
+        
+        // Блокировка пользователя (админ)
+        async function blockUser(userId) {
+            if (!confirm('Вы уверены, что хотите заблокировать этого пользователя?')) return;
+            
+            try {
+                const response = await fetch(`/api/admin/users/${userId}/block`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                
+                if (response.ok) {
+                    alert('Пользователь заблокирован');
+                    loadPendingUsers();
+                } else {
+                    alert('Ошибка блокировки');
+                }
+            } catch (e) {
+                alert('Ошибка соединения с сервером');
+            }
+        }
+        
+        // Показ уведомлений
+        function showAlert(containerId, message, type) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = `<div class="alert alert-${type}">${message}</div>`;
+            setTimeout(() => container.innerHTML = '', 5000);
+        }
+        
+        // При загрузке страницы
+        if (authToken) {
+            loadUserInfo();
+        }
+    </script>
+</body>
+</html>
         .btn-sm { width: auto; padding: 6px 12px; font-size: 14px; margin: 0 4px; }
         .res { padding: 12px; margin-top: 10px; border-radius: 6px; display: none; }
         .ok { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
