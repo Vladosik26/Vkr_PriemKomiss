@@ -3,10 +3,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from .database import engine, Base
 from .config import HOST, PORT, DEBUG
-from .routers import auth, docs
+from .routers import auth, docs, admin
 
 
-app = FastAPI(title="PDF Crypto-Stego Service", version="2.1")
+app = FastAPI(title="Приёмная комиссия - Загрузка документов", version="1.0")
 
 
 @app.on_event("startup")
@@ -26,6 +26,7 @@ app.add_middleware(
 # Include routers
 app.include_router(auth.router)
 app.include_router(docs.router)
+app.include_router(admin.router)
 
 
 @app.get("/api/status")
@@ -33,23 +34,19 @@ async def get_status():
     """Get service status"""
     from sqlalchemy.orm import Session
     from .database import get_db
-    from .models import User, Message
+    from .models import User, Document
     
     db = next(get_db())
     try:
         users_count = db.query(User).count()
-        messages_count = db.query(Message).count()
+        documents_count = db.query(Document).count()
     finally:
         db.close()
     
     return {
-        "service": "PDF Crypto-Stego v2.1",
+        "service": "Приёмная комиссия v1.0",
         "users_count": users_count,
-        "messages_count": messages_count,
-        "ecc_curve": "secp256r1",
-        "stego_method": "LSB-RGB",
-        "pdf_encryption": "AES-256-CBC + ECDH",
-        "max_payload_kb": 500000 // 1024
+        "documents_count": documents_count
     }
 
 
