@@ -97,6 +97,82 @@ async def upload_document(
     }
 
 
+@router.post("/upload-multiple", response_model=dict)
+async def upload_multiple_documents(
+    files: list[UploadFile] = File(...),
+    comment: str = Form(""),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Загрузка нескольких PDF документов на сервер"""
+    # Check user status
+    if current_user.status != UserStatus.active.value:
+        raise HTTPException(status_code=403, detail="Аккаунт не активен")
+    
+    uploaded_count = 0
+    failed_count = 0
+    uploaded_docs = []
+    
+    os.makedirs(STORAGE_PATH, exist_ok=True)
+    
+    for file in files:
+        try:
+            # Validate file type
+            if not file.filename.lower().endswith('.pdf'):
+                failed_count += 1
+                continue
+            
+            # Read file
+            file_content = await file.read()
+            
+            # Validate PDF signature
+            if not file_content.startswith(b'%PDF'):
+                failed_count += 1
+                continue
+            
+            # Generate unique filename
+            stored_filename = f"{uuid.uuid4()}.pdf"
+            
+            # Compute hash
+            sha256_hash = hashlib.sha256(file_content).hexdigest()
+            
+            # Save file
+            file_path = os.path.join(STORAGE_PATH, stored_filename)
+            with open(file_path, 'wb') as f:
+                f.write(file_content)
+            
+            # Create document record
+            db_doc = Document(
+                user_id=current_user.id,
+                original_filename=file.filename,
+                stored_filename=stored_filename,
+                file_size=len(file_content),
+                mime_type="application/pdf",
+                sha256_hash=sha256_hash,
+                comment=comment
+            )
+            
+            db.add(db_doc)
+            uploaded_count += 1
+            uploaded_docs.append({
+                "id": db_doc.id,
+                "filename": file.filename
+            })
+            
+        except Exception as e:
+            failed_count += 1
+    
+    db.commit()
+    
+    return {
+        "status": "success",
+        "message": f"Загружено файлов: {uploaded_count}",
+        "uploaded_count": uploaded_count,
+        "failed_count": failed_count,
+        "documents": uploaded_docs
+    }
+
+
 @router.get("/", response_model=List[DocumentInfo])
 async def get_my_documents(
     current_user: User = Depends(get_current_user),
