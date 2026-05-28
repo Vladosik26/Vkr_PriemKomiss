@@ -13,13 +13,14 @@ from PIL import Image
 import numpy as np
 import fitz  # PyMuPDF
 
-from .config import PDF_DPI, MAX_PAYLOAD_SIZE, NONCE_SIZE
-from .auth import compute_pdf_hash, sign_data, verify_signature
+from .config import PDF_DPI, MAX_PAYLOAD_SIZE, NONCE_SIZE, PASSPORT_ENCRYPTION_KEY
+from .auth import compute_pdf_hash
 
 
 # ==========================================
 # КРИПТОГРАФИЯ
 # ==========================================
+
 def derive_symmetric_key(shared_secret: bytes) -> bytes:
     """Derive 32-byte key from ECDH shared secret using HKDF"""
     return HKDF(
@@ -28,6 +29,37 @@ def derive_symmetric_key(shared_secret: bytes) -> bytes:
         salt=None,
         info=b'pdf-stego-v2'
     ).derive(shared_secret)
+
+
+def encrypt_passport_data(data: str) -> bytes:
+    """Шифрование паспортных данных используя AES-256-CBC"""
+    key = hashlib.sha256(PASSPORT_ENCRYPTION_KEY.encode()).digest()
+    iv = os.urandom(16)
+    
+    padder = padding.PKCS7(128).padder()
+    padded_data = padder.update(data.encode('utf-8')) + padder.finalize()
+    
+    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
+    encryptor = cipher.encryptor()
+    encrypted = encryptor.update(padded_data) + encryptor.finalize()
+    
+    return iv + encrypted
+
+
+def decrypt_passport_data(encrypted_data: bytes) -> str:
+    """Расшифровка паспортных данных"""
+    key = hashlib.sha256(PASSPORT_ENCRYPTION_KEY.encode()).digest()
+    iv = encrypted_data[:16]
+    ciphertext = encrypted_data[16:]
+    
+    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
+    decryptor = cipher.decryptor()
+    padded_data = decryptor.update(ciphertext) + decryptor.finalize()
+    
+    unpadder = padding.PKCS7(128).unpadder()
+    data = unpadder.update(padded_data) + unpadder.finalize()
+    
+    return data.decode('utf-8')
 
 
 def encrypt_pdf_for_recipient(pdf_bytes: bytes, recipient_pub_key, server_priv_key) -> dict:

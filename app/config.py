@@ -26,6 +26,9 @@ PDF_DPI = int(os.getenv("PDF_DPI", 300))
 MAX_PAYLOAD_SIZE = int(os.getenv("MAX_PAYLOAD_SIZE", 500000))
 NONCE_SIZE = int(os.getenv("NONCE_SIZE", 16))
 
+# Passport data encryption key (AES-256) - CHANGE IN PRODUCTION!
+PASSPORT_ENCRYPTION_KEY = os.getenv("PASSPORT_ENCRYPTION_KEY", "change-this-key-in-production-min-32-chars!")
+
 # Storage
 STORAGE_TYPE = os.getenv("STORAGE_TYPE", "disk")  # disk or s3
 STORAGE_PATH = os.getenv("STORAGE_PATH", "./storage")
@@ -33,3 +36,6 @@ S3_BUCKET = os.getenv("S3_BUCKET", "")
 S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "")
 S3_ENDPOINT = os.getenv("S3_ENDPOINT", "")
+
+# Data retention policy (days)
+PASSPORT_DATA_RETENTION_DAYS = int(os.getenv("PASSPORT_DATA_RETENTION_DAYS", "730"))  # 2 years default

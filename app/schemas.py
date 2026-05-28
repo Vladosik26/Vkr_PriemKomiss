@@ -1,59 +1,64 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, List
 from datetime import datetime
 
 
 class UserRegister(BaseModel):
-    username: str
-    password: str
+    """Регистрация пользователя с персональными данными"""
+    surname: str = Field(..., min_length=1, max_length=100, description="Фамилия")
+    first_name: str = Field(..., min_length=1, max_length=100, description="Имя")
+    patronymic: Optional[str] = Field(None, max_length=100, description="Отчество")
+    passport_series: str = Field(..., min_length=4, max_length=4, description="Серия паспорта (4 цифры)")
+    passport_number: str = Field(..., min_length=6, max_length=6, description="Номер паспорта (6 цифр)")
+    password: str = Field(..., min_length=8, max_length=128, description="Пароль")
+    consent_accepted: bool = Field(..., description="Согласие на обработку персональных данных")
 
 
 class UserLogin(BaseModel):
-    username: str
-    password: str
+    """Вход в систему"""
+    surname: str = Field(..., description="Фамилия")
+    passport_series: str = Field(..., description="Серия паспорта")
+    passport_number: str = Field(..., description="Номер паспорта")
+    password: str = Field(..., description="Пароль")
 
 
 class TokenResponse(BaseModel):
     status: str
     token: str
     user_id: int
-    username: str
+    full_name: str
 
 
-class MessageSend(BaseModel):
-    recipient_username: str
-    comment: Optional[str] = ""
-
-
-class MessageInfo(BaseModel):
+class UserInfo(BaseModel):
     id: int
-    sender_username: str
-    timestamp: datetime
+    surname: str
+    first_name: str
+    patronymic: Optional[str]
+    status: str
+    created_at: datetime
+    confirmed_at: Optional[datetime]
+
+
+class ConsentRecordSchema(BaseModel):
+    id: int
+    consent_version: str
+    is_active: bool
+    granted_at: datetime
+    revoked_at: Optional[datetime]
+
+
+class DocumentInfo(BaseModel):
+    id: int
+    original_filename: str
+    file_size: int
+    uploaded_at: datetime
     comment: Optional[str]
-    filename: str
+    sha256_hash: str
 
 
-class VerifyRequest(BaseModel):
-    original_pdf_hash: Optional[str] = None
+class AdminConfirmUser(BaseModel):
+    admin_comment: Optional[str] = ""
 
 
-class VerifyResponse(BaseModel):
-    verified: bool
-    signature_valid: Optional[bool] = None
-    sender: Optional[str] = None
-    timestamp: Optional[datetime] = None
-    comment: Optional[str] = None
-    expected_filename: Optional[str] = None
-    file_integrity: Optional[str] = None
-    reason: Optional[str] = None
-    warning: Optional[str] = None
-
-
-class ServiceStatus(BaseModel):
-    service: str
-    users_count: int
-    messages_count: int
-    ecc_curve: str
-    stego_method: str
-    pdf_encryption: str
-    max_payload_kb: int
+class RevokeConsentRequest(BaseModel):
+    password: str = Field(..., description="Пароль для подтверждения отзыва согласия")
